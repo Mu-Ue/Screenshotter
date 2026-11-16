@@ -6,6 +6,19 @@ A tiny Print Screen replacement for Windows (C++, plain Win32). Idle RAM is abou
 - `build.bat` builds `build\Screenshotter.exe` (needs MSVC Build Tools). `build.bat test` runs the self-test.
 - Launch the exe once. It registers itself to start with Windows (`HKCU\...\Run`) and shows a tray icon. Left-click the icon to take a screenshot; right-click it to Exit.
 
+## Project layout
+| File | Responsibility |
+|---|---|
+| `src/app.cpp` | Entry point: single instance, autostart, PrtSc hotkey, tray icon |
+| `src/overlay.*` | Fullscreen overlay window: selection, resize/move, input, painting, clipboard |
+| `src/toolbar.*` | Toolbar items, layout next to the selection, hit-testing, drawing |
+| `src/canvas.*` | Captured image, pen and highlighter strokes, undo/redo |
+| `src/capture.*` | Monitor capture (DXGI Desktop Duplication, GDI fallback) |
+| `src/ui.*` | DPI scaling, fonts, GDI+ lifetime, drawing primitives |
+| `src/geometry.h` | Pure rect math (selection, edge grabbing, resizing) |
+| `src/palette.h` | The 6 colors and highlighter blends |
+| `tests/selftest.cpp` | Self-test of geometry and toolbar logic (`build.bat test`) |
+
 ## Use
 1. Press **PrtSc**. The monitor under the mouse freezes and dims.
 2. **Drag** to select an area. A toolbar appears next to the selection.
