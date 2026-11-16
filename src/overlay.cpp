@@ -11,6 +11,7 @@
 
 enum { M_NONE, M_SIZE, M_MOVE, M_PEN };  // drag modes; M_SIZE = new selection or resizing an edge/corner
 enum { WM_APP_SHOWN = WM_APP + 10 };     // posted after the first frame: do the deferred, non-urgent work
+enum { ESC_HOTKEY = 2 };                 // system-wide Esc, only while the overlay is open
 
 static HINSTANCE g_inst;
 static HWND g_ov, g_prevFg;  // g_ov is created once (overlay_prewarm) and reused, hidden between captures
@@ -206,6 +207,7 @@ void overlay_close() {
     end_drag();
     ShowWindow(g_ov, SW_HIDE);  // the window is reused, not destroyed: no creation cost on the next PrtSc
     g_open = false;
+    UnregisterHotKey(g_ov, ESC_HOTKEY);  // Esc belongs to other apps again
     free_overlay();
     if (g_prevFg && IsWindow(g_prevFg)) SetForegroundWindow(g_prevFg);  // give the game/app its focus back
     SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);  // drop back to idle RAM
@@ -260,6 +262,9 @@ void overlay_open() {
     cloak = FALSE;
     DwmSetWindowAttribute(g_ov, DWMWA_CLOAK, &cloak, sizeof(cloak));
     g_open = true;
+    // Esc closes the overlay even when focus is on another monitor/app. If another program owns Esc as a
+    // hotkey this fails silently and the normal (focused) Esc still works.
+    RegisterHotKey(g_ov, ESC_HOTKEY, MOD_NOREPEAT, VK_ESCAPE);
     SetForegroundWindow(g_ov);  // allowed: we are handling our own hotkey / tray click
     PostMessageW(g_ov, WM_APP_SHOWN, 0, 0);
 }
@@ -435,6 +440,9 @@ static LRESULT CALLBACK OverlayProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_CLOSE:  // any close request goes through our cleanup
         overlay_close();
+        return 0;
+    case WM_HOTKEY:  // global Esc (only our own registration)
+        if (wp == ESC_HOTKEY) overlay_close();
         return 0;
     case WM_DPICHANGED:  // moved to a monitor with another DPI: keep our exact monitor rect (no auto-resize)
         return 0;
