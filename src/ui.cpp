@@ -7,13 +7,25 @@ static HFONT g_iconFont, g_textFont;  // GDI + ClearType: crisper than GDI+ gray
 int S(int v) { return (int)(v * g_scale + 0.5); }
 void ui_set_scale(double s) { g_scale = s; }
 
+static int CALLBACK font_found(const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM found) {
+    *(bool*)found = true;
+    return 0;
+}
+
 static void make_fonts(double scale) {
     if (g_iconFont && scale == g_scale) return;  // fonts are kept between captures on the same DPI
     ui_close();
     g_scale = scale;
-    // GDI silently substitutes missing fonts, so ask GDI+ whether the Windows 11 icon font exists.
-    gp::FontFamily icons(L"Segoe Fluent Icons");  // same code points as Segoe MDL2 Assets (Windows 10)
-    const wchar_t* iconFace = icons.GetLastStatus() == gp::Ok ? L"Segoe Fluent Icons" : L"Segoe MDL2 Assets";
+    // GDI silently substitutes missing fonts, so check whether the Windows 11 icon font is installed.
+    // Not via gp::FontFamily: that makes GDI+ build its own font collection (measured: ~9 ms of prewarm).
+    LOGFONTW lf{};
+    lf.lfCharSet = DEFAULT_CHARSET;
+    lstrcpyW(lf.lfFaceName, L"Segoe Fluent Icons");  // same code points as Segoe MDL2 Assets (Windows 10)
+    bool fluent = false;
+    HDC sdc = GetDC(nullptr);
+    EnumFontFamiliesExW(sdc, &lf, font_found, (LPARAM)&fluent, 0);
+    ReleaseDC(nullptr, sdc);
+    const wchar_t* iconFace = fluent ? L"Segoe Fluent Icons" : L"Segoe MDL2 Assets";
     g_iconFont = CreateFontW(-S(16), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS,
                              CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, iconFace);
     g_textFont = CreateFontW(-S(14), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS,

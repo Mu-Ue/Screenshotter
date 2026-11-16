@@ -1,6 +1,7 @@
 // Entry point: single instance, autostart, PrtSc hotkey, tray icon.
 #include <windows.h>
 #include <shellapi.h>
+#include <imm.h>
 #include "capture.h"
 #include "overlay.h"
 #include "ui.h"
@@ -118,6 +119,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     CreateMutexW(nullptr, FALSE, L"Local\\Screenshotter.SingleInstance");
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
+    // No IME anywhere (the overlay takes no text). Before the first window: measured ~2 ms off its creation.
+    ImmDisableIME((DWORD)-1);
 
     // Physical pixels everywhere; otherwise captures are scaled/blurry and DXGI duplication can fail.
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

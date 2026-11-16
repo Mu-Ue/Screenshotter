@@ -1,6 +1,5 @@
 #include "overlay.h"
 #include <windowsx.h>
-#include <imm.h>
 #include <dwmapi.h>
 #include <stdio.h>
 #include "canvas.h"
@@ -228,7 +227,6 @@ void overlay_prewarm() {
     g_ov = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"ScreenshotterOverlay", L"Screenshotter", WS_POPUP,
                            m.left, m.top, m.right - m.left, m.bottom - m.top, nullptr, nullptr, g_inst, nullptr);
     if (!g_ov) return;
-    ImmAssociateContextEx(g_ov, nullptr, 0);  // no IME composition window on the overlay
     // Not a "fullscreen app" to the shell: otherwise the taskbar drops behind us, and on a quick Esc it
     // pops back after we're gone, which is the taskbar flash / icon glitch.
     SetPropW(g_ov, L"NonRudeHWND", (HANDLE)TRUE);
