@@ -1,0 +1,28 @@
+# Screenshotter
+
+A tiny Print Screen replacement for Windows (C++, plain Win32). Idle RAM is about 1–2 MB, the exe is about 120 KB, and it has no dependencies.
+
+## Build & run
+- `build.bat` builds `build\Screenshotter.exe` (needs MSVC Build Tools). `build.bat test` runs the self-test.
+- Launch the exe once. It registers itself to start with Windows (`HKCU\...\Run`) and shows a tray icon. Left-click the icon to take a screenshot; right-click it to Exit.
+
+## Use
+1. Press **PrtSc**. The monitor under the mouse freezes and dims.
+2. **Drag** to select an area. A toolbar appears next to the selection.
+3. Adjust: drag the **corners or sides** to resize, or drag **inside** to move (Select tool, `S`). Dragging outside starts a new selection.
+4. Draw inside the selection with the **Pen** (`P`) or the **Highlighter** (`H`). The 6 colors (`1`–`6`: red, yellow, green, blue, white, black) work for both. The highlighter tints like a real marker, so text stays readable. White lightens and black darkens, which you can use to black out details.
+5. **Ctrl+Z / Ctrl+Y** undo and redo strokes.
+6. **Ctrl+C** or **Enter** copies the selection and closes. **Esc** closes. **Right-click** clears the selection; a second right-click closes.
+
+## Fullscreen games
+Capture uses DXGI Desktop Duplication, so borderless and "fullscreen-optimized" DX/Vulkan/OpenGL games are captured as you see them. Old DX9-era games in true exclusive fullscreen will minimize while the overlay is open; the image is still correct. Focus goes back to the game when the overlay closes.
+
+## Windows settings it changes
+- `HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled = 0`. Windows 11 swallows PrtSc otherwise. Revert under Settings > Accessibility > Keyboard.
+- Autostart: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Screenshotter`. Remove with `reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Screenshotter /f`
+
+## Security
+- DLLs load only from System32 (`SetDefaultDllDirectories`, `/DEPENDENTLOADFLAG:0x800`).
+- Built with Control Flow Guard and CET shadow-stack compatibility.
+- Runs without admin rights, opens no network connections and writes no files.
+- Screenshots exist only in memory and on the clipboard.
