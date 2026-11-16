@@ -30,6 +30,14 @@ A tiny Print Screen replacement for Windows (C++, plain Win32). Idle RAM is abou
 ## Fullscreen games
 Capture uses DXGI Desktop Duplication, so borderless and "fullscreen-optimized" DX/Vulkan/OpenGL games are captured as you see them. Old DX9-era games in true exclusive fullscreen will minimize while the overlay is open; the image is still correct. Focus goes back to the game when the overlay closes.
 
+## Performance
+PrtSc to a fully painted overlay takes about 17–28 ms. Most of that is waiting for the next display refresh to get a fresh frame.
+- **Prepared at startup:** the GPU device, GDI+, the fonts and the overlay window. The window is reused and hidden between captures.
+- **Off the critical path:** GPU object release and back-buffer allocation run only after the overlay is visible.
+- **Dimming:** the screenshot is dimmed once, so painting is plain image copies, including while you drag.
+- **Smooth display:** the first frame is painted while the window is hidden from the compositor (cloaked), so you never see a partial frame. Later frames are composed off-screen.
+- **Taskbar:** the overlay is marked `NonRudeHWND`, so the taskbar doesn't drop and pop back on a quick Esc.
+
 ## Windows settings it changes
 - `HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled = 0`. Windows 11 swallows PrtSc otherwise. Revert under Settings > Accessibility > Keyboard.
 - Autostart: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Screenshotter`. Remove with `reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Screenshotter /f`

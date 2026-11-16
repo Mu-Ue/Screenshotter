@@ -7,12 +7,10 @@ static HFONT g_iconFont, g_textFont;  // GDI + ClearType: crisper than GDI+ gray
 int S(int v) { return (int)(v * g_scale + 0.5); }
 void ui_set_scale(double s) { g_scale = s; }
 
-void ui_open(HWND w) {
-    if (!g_gdipToken) {  // GDI+ (delay-loaded) only once a screenshot is actually taken
-        gp::GdiplusStartupInput in;
-        gp::GdiplusStartup(&g_gdipToken, &in, nullptr);
-    }
-    g_scale = GetDpiForWindow(w) / 96.0;
+static void make_fonts(double scale) {
+    if (g_iconFont && scale == g_scale) return;  // fonts are kept between captures on the same DPI
+    ui_close();
+    g_scale = scale;
     // GDI silently substitutes missing fonts, so ask GDI+ whether the Windows 11 icon font exists.
     gp::FontFamily icons(L"Segoe Fluent Icons");  // same code points as Segoe MDL2 Assets (Windows 10)
     const wchar_t* iconFace = icons.GetLastStatus() == gp::Ok ? L"Segoe Fluent Icons" : L"Segoe MDL2 Assets";
@@ -20,6 +18,37 @@ void ui_open(HWND w) {
                              CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, iconFace);
     g_textFont = CreateFontW(-S(14), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS,
                              CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+}
+
+static void gdip_start() {
+    if (g_gdipToken) return;
+    gp::GdiplusStartupInput in;
+    gp::GdiplusStartup(&g_gdipToken, &in, nullptr);
+}
+
+void ui_prewarm() {  // GDI+ and fonts for the primary monitor's DPI, so the first PrtSc pays for neither
+    gdip_start();
+    make_fonts(GetDpiForSystem() / 96.0);
+    // GDI+'s first real drawing costs ~5 ms (lazy init inside gdiplus.dll): do it once, off-screen.
+    BITMAPINFO bi{};
+    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), 64, -32, 1, 32, BI_RGB};
+    void* bits;
+    HBITMAP b = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    HDC dc = CreateCompatibleDC(nullptr);
+    HGDIOBJ o = SelectObject(dc, b);
+    {
+        gp::Graphics g(dc);
+        g.SetSmoothingMode(gp::SmoothingModeAntiAlias);
+        draw_badge(g, dc, L"0", 0, 0, 30, false);
+    }
+    SelectObject(dc, o);
+    DeleteDC(dc);
+    DeleteObject(b);
+}
+
+void ui_open(HWND w) {
+    gdip_start();
+    make_fonts(GetDpiForWindow(w) / 96.0);
 }
 
 void ui_close() {

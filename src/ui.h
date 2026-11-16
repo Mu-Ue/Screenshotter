@@ -6,7 +6,8 @@ namespace gp = Gdiplus;
 
 int S(int v);                 // scale a 96-DPI pixel value to the overlay's DPI
 void ui_set_scale(double s);  // for tests; ui_open sets it from the window
-void ui_open(HWND w);         // per overlay: DPI scale + fonts (starts GDI+ on first use)
+void ui_prewarm();            // start GDI+ ahead of the first capture
+void ui_open(HWND w);         // per overlay: DPI scale + fonts (fonts are reused while the DPI stays the same)
 void ui_close();              // frees fonts
 void ui_shutdown();           // at exit: fonts + GDI+
 

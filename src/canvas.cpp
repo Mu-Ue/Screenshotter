@@ -10,6 +10,11 @@ static HDC g_cap;
 static HBITMAP g_bmp;
 static HGDIOBJ g_oldBmp;
 static BYTE* g_capBits;  // g_bmp's pixels, for highlighter blending
+// Pre-dimmed copy: painting the dim becomes a plain BitBlt instead of a per-frame full-screen AlphaBlend.
+static HDC g_dim;
+static HBITMAP g_dimBmp;
+static HGDIOBJ g_dimOld;
+static BYTE* g_dimBits;
 static HPEN g_pen;       // non-null while a pen (not highlighter) stroke is in progress
 static HGDIOBJ g_oldPen;
 static POINT g_last;
@@ -29,6 +34,18 @@ static HBITMAP g_maskBmp[2];
 static HGDIOBJ g_maskOld[2];
 static BYTE* g_maskBits[2];
 static int g_maskStride;
+
+// Recompute the dimmed copy for r: each byte * 135/256 (~47% black overlay). Simple loop, auto-vectorized.
+static void dim_rect(RECT r) {
+    GdiFlush();  // pending GDI drawing (pen strokes) must be in memory first
+    r.left = max(0L, r.left), r.top = max(0L, r.top), r.right = min((LONG)g_w, r.right), r.bottom = min((LONG)g_h, r.bottom);
+    if (r.right <= r.left) return;
+    for (int y = r.top; y < r.bottom; y++) {
+        const BYTE* s = g_capBits + ((size_t)y * g_w + r.left) * 4;
+        BYTE* d = g_dimBits + ((size_t)y * g_w + r.left) * 4;
+        for (int i = 0, n = (r.right - r.left) * 4; i < n; i++) d[i] = (BYTE)((s[i] * 135) >> 8);
+    }
+}
 
 // ---------- pen: GDI lines straight into the image ----------
 // Live drawing and undo/redo replay share these, so a redone stroke is pixel-identical.
@@ -126,6 +143,12 @@ void canvas_open(HBITMAP bmp, int w, int h) {
     DIBSECTION ds;
     GetObjectW(g_bmp, sizeof(ds), &ds);
     g_capBits = (BYTE*)ds.dsBm.bmBits;
+    BITMAPINFO bi{};
+    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB};
+    g_dimBmp = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, (void**)&g_dimBits, nullptr, 0);
+    g_dim = CreateCompatibleDC(nullptr);
+    g_dimOld = SelectObject(g_dim, g_dimBmp);
+    if (g_dimBits) dim_rect({0, 0, w, h});
 }
 
 void canvas_close() {
@@ -134,6 +157,10 @@ void canvas_close() {
     DeleteObject(g_bmp);
     DeleteDC(g_cap);
     g_cap = nullptr, g_bmp = nullptr, g_capBits = nullptr;
+    SelectObject(g_dim, g_dimOld);
+    DeleteObject(g_dimBmp);
+    DeleteDC(g_dim);
+    g_dim = nullptr, g_dimBmp = nullptr, g_dimBits = nullptr;
     if (g_orig) {
         SelectObject(g_orig, g_origOld);
         DeleteObject(g_origBmp);
@@ -152,6 +179,7 @@ void canvas_close() {
 }
 
 HDC canvas_dc() { return g_cap; }
+HDC canvas_dim_dc() { return g_dim; }
 
 RECT canvas_stroke_begin(COLORREF color, int blend, int width, POINT p) {
     if (!g_orig) {  // first stroke: keep the untouched image for undo
@@ -166,7 +194,9 @@ RECT canvas_stroke_begin(COLORREF color, int blend, int width, POINT p) {
     if (blend == B_COPY) pen_begin(g_strokes.back());
     else hl_begin(g_strokes.back());
     g_last = p;
-    return seg_box(p, p, width);
+    RECT r = seg_box(p, p, width);
+    if (g_dimBits) dim_rect(r);
+    return r;
 }
 
 RECT canvas_stroke_add(POINT p) {
@@ -176,6 +206,7 @@ RECT canvas_stroke_add(POINT p) {
     else hl_add_last(s);
     RECT r = seg_box(g_last, p, s.width);
     g_last = p;
+    if (g_dimBits) dim_rect(r);
     return r;
 }
 
@@ -191,11 +222,13 @@ bool canvas_undo() {
     g_done--;
     BitBlt(g_cap, 0, 0, g_w, g_h, g_orig, 0, 0, SRCCOPY);
     for (size_t i = 0; i < g_done; i++) draw_stroke(g_strokes[i]);
+    if (g_dimBits) dim_rect({0, 0, g_w, g_h});
     return true;
 }
 
 bool canvas_redo() {
     if (g_done == g_strokes.size()) return false;
     draw_stroke(g_strokes[g_done++]);
+    if (g_dimBits) dim_rect({0, 0, g_w, g_h});
     return true;
 }

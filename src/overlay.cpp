@@ -1,6 +1,7 @@
 #include "overlay.h"
 #include <windowsx.h>
 #include <imm.h>
+#include <dwmapi.h>
 #include <stdio.h>
 #include "canvas.h"
 #include "capture.h"
@@ -9,10 +10,11 @@
 #include "toolbar.h"
 
 enum { M_NONE, M_SIZE, M_MOVE, M_PEN };  // drag modes; M_SIZE = new selection or resizing an edge/corner
+enum { WM_APP_SHOWN = WM_APP + 10 };     // posted after the first frame: do the deferred, non-urgent work
 
 static HINSTANCE g_inst;
-static HWND g_ov, g_prevFg;
-static HDC g_dimDC;   // 1x1 black pixel, stretched with alpha to dim
+static HWND g_ov, g_prevFg;  // g_ov is created once (overlay_prewarm) and reused, hidden between captures
+static bool g_open;
 static HDC g_back;    // off-screen back buffer for flicker-free painting (overlay lifetime only)
 static HBITMAP g_backBmp;
 static HGDIOBJ g_backOld;
@@ -77,16 +79,12 @@ static void hide_bar() {  // call before a selection drag starts: the bar disapp
 
 // ---------- painting ----------
 static void paint(HDC dc) {
-    BitBlt(dc, 0, 0, g_w, g_h, canvas_dc(), 0, 0, SRCCOPY);  // clipped to the update region
+    // Dimmed image everywhere (what will NOT be copied), the bright image inside the selection.
+    // Both are plain BitBlts clipped to the update region: cheap enough for every mouse move.
     RECT s = sel_rect();
-    // Dim everything that will NOT be copied (the whole screen until an area is selected).
-    BLENDFUNCTION bf{AC_SRC_OVER, 0, 120, 0};
-    RECT d[4] = {{0, 0, g_w, s.top}, {0, s.bottom, g_w, g_h}, {0, s.top, s.left, s.bottom}, {s.right, s.top, g_w, s.bottom}};
-    if (!g_hasSel) d[0] = {0, 0, g_w, g_h}, d[1] = d[2] = d[3] = {};
-    for (RECT& r : d)
-        if (r.right > r.left && r.bottom > r.top)
-            GdiAlphaBlend(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, g_dimDC, 0, 0, 1, 1, bf);
+    BitBlt(dc, 0, 0, g_w, g_h, canvas_dim_dc(), 0, 0, SRCCOPY);
     if (g_hasSel) {
+        BitBlt(dc, s.left, s.top, s.right - s.left, s.bottom - s.top, canvas_dc(), s.left, s.top, SRCCOPY);
         SelectObject(dc, GetStockObject(DC_PEN));
         SelectObject(dc, GetStockObject(NULL_BRUSH));
         SetDCPenColor(dc, RGB(255, 255, 255));
@@ -124,9 +122,12 @@ static void on_paint(HWND h) {
     PAINTSTRUCT ps;
     HDC dc = BeginPaint(h, &ps);
     if (!g_back) {
-        g_back = CreateCompatibleDC(dc);
-        g_backBmp = CreateCompatibleBitmap(dc, g_w, g_h);
-        g_backOld = SelectObject(g_back, g_backBmp);
+        // First frame: the window is still cloaked (invisible), so draw straight to it and skip the
+        // back buffer allocation; that happens in WM_APP_SHOWN, after the user already sees the overlay.
+        paint(dc);
+        EndPaint(h, &ps);
+        DeleteObject(rgn);
+        return;
     }
     SelectClipRgn(g_back, rgn);  // only redraw what changed
     paint(g_back);
@@ -190,6 +191,7 @@ static void copy_to_clipboard() {
 }
 
 static void free_overlay() {
+    capture_release();  // in case the overlay closed before WM_APP_SHOWN ran
     canvas_close();
     if (g_back) {
         SelectObject(g_back, g_backOld);
@@ -197,21 +199,33 @@ static void free_overlay() {
         DeleteDC(g_back);
         g_back = nullptr;
     }
-    ui_close();
 }
 
 void overlay_close() {
-    if (!g_ov) return;
+    if (!g_open) return;
     end_drag();
-    DestroyWindow(g_ov);
-    g_ov = nullptr;
+    ShowWindow(g_ov, SW_HIDE);  // the window is reused, not destroyed: no creation cost on the next PrtSc
+    g_open = false;
     free_overlay();
     if (g_prevFg && IsWindow(g_prevFg)) SetForegroundWindow(g_prevFg);  // give the game/app its focus back
     SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);  // drop back to idle RAM
 }
 
-void overlay_open() {
+void overlay_prewarm() {
     if (g_ov) return;
+    RECT m;
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &m, 0);  // any rect: it is moved to the right monitor on open
+    g_ov = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"ScreenshotterOverlay", L"Screenshotter", WS_POPUP,
+                           m.left, m.top, m.right - m.left, m.bottom - m.top, nullptr, nullptr, g_inst, nullptr);
+    if (!g_ov) return;
+    ImmAssociateContextEx(g_ov, nullptr, 0);  // no IME composition window on the overlay
+    // Not a "fullscreen app" to the shell: otherwise the taskbar drops behind us, and on a quick Esc it
+    // pops back after we're gone, which is the taskbar flash / icon glitch.
+    SetPropW(g_ov, L"NonRudeHWND", (HANDLE)TRUE);
+}
+
+void overlay_open() {
+    if (g_open) return;
     g_prevFg = GetForegroundWindow();
     POINT p;
     GetCursorPos(&p);
@@ -230,22 +244,23 @@ void overlay_open() {
     g_mode = M_NONE;
     g_tool = T_SELECT;
     g_hover = -1;
-    if (!g_dimDC) {
-        void* bits;
-        BITMAPINFO bi{};
-        bi.bmiHeader = {sizeof(BITMAPINFOHEADER), 1, 1, 1, 32, BI_RGB};
-        g_dimDC = CreateCompatibleDC(nullptr);
-        SelectObject(g_dimDC, CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0));
-    }
 
-    g_ov = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"ScreenshotterOverlay", L"Screenshotter", WS_POPUP,
-                           m.left, m.top, g_w, g_h, nullptr, nullptr, g_inst, nullptr);
-    if (!g_ov) { canvas_close(); return; }
-    ui_open(g_ov);
-    ImmAssociateContextEx(g_ov, nullptr, 0);  // no IME composition window on the overlay
-    ShowWindow(g_ov, SW_SHOW);
-    UpdateWindow(g_ov);         // paint before the first composition: no blank frame
+    overlay_prewarm();  // normally done at startup; here only if that failed
+    if (!g_ov) { capture_release(); canvas_close(); return; }
+    SetWindowPos(g_ov, HWND_TOPMOST, m.left, m.top, g_w, g_h, SWP_NOACTIVATE);  // still hidden
+    ui_open(g_ov);  // after the move: the DPI is the target monitor's
+    // Cloaked while the first frame is painted: DWM never shows a blank, stale or half-drawn overlay
+    // (the window is reused, so it would otherwise flash the previous screenshot).
+    BOOL cloak = TRUE;
+    DwmSetWindowAttribute(g_ov, DWMWA_CLOAK, &cloak, sizeof(cloak));
+    InvalidateRect(g_ov, nullptr, FALSE);
+    ShowWindow(g_ov, SW_SHOWNA);  // activation (focus change, shell hooks) waits until the frame is ready
+    UpdateWindow(g_ov);
+    cloak = FALSE;
+    DwmSetWindowAttribute(g_ov, DWMWA_CLOAK, &cloak, sizeof(cloak));
+    g_open = true;
     SetForegroundWindow(g_ov);  // allowed: we are handling our own hotkey / tray click
+    PostMessageW(g_ov, WM_APP_SHOWN, 0, 0);
 }
 
 static void copy_and_close() {
@@ -391,7 +406,8 @@ static LRESULT CALLBACK OverlayProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSEMOVE:
         on_mouse_move({max(0, min(g_w, GET_X_LPARAM(lp))), max(0, min(g_h, GET_Y_LPARAM(lp)))});
         return 0;
-    case WM_LBUTTONUP:
+    case WM_LBUTTONUP:  // the release point is final, even if the last mouse move was coalesced away
+        if (g_mode != M_NONE) on_mouse_move({max(0, min(g_w, GET_X_LPARAM(lp))), max(0, min(g_h, GET_Y_LPARAM(lp)))});
         end_drag();
         ReleaseCapture();
         return 0;
@@ -418,6 +434,20 @@ static LRESULT CALLBACK OverlayProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_CLOSE:  // any close request goes through our cleanup
         overlay_close();
+        return 0;
+    case WM_DPICHANGED:  // moved to a monitor with another DPI: keep our exact monitor rect (no auto-resize)
+        return 0;
+    case WM_APP_SHOWN:  // overlay is on screen: now do what the user shouldn't wait for
+        if (!g_open) return 0;  // closed before this ran: free_overlay already cleaned up
+        capture_release();
+        if (!g_back) {
+            HDC dc = GetDC(h);
+            g_back = CreateCompatibleDC(dc);
+            g_backBmp = CreateCompatibleBitmap(dc, g_w, g_h);
+            g_backOld = SelectObject(g_back, g_backBmp);
+            ReleaseDC(h, dc);
+            paint(g_back);  // full compose once; later paints only redraw their (clipped) update region
+        }
         return 0;
     }
     return DefWindowProcW(h, msg, wp, lp);

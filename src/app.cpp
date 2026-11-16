@@ -1,10 +1,11 @@
 // Entry point: single instance, autostart, PrtSc hotkey, tray icon.
 #include <windows.h>
 #include <shellapi.h>
+#include "capture.h"
 #include "overlay.h"
 #include "ui.h"
 
-enum { WM_TRAY = WM_APP + 1, HOTKEY_ID = 1, CMD_EXIT = 1, CMD_SHOT = 2 };
+enum { WM_TRAY = WM_APP + 1, WM_PREWARM = WM_APP + 2, HOTKEY_ID = 1, CMD_EXIT = 1, CMD_SHOT = 2 };
 
 static HWND g_msg;
 static HICON g_icon;
@@ -79,6 +80,12 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_HOTKEY:
         if (wp == HOTKEY_ID) overlay_open();  // only our own PrtSc registration
         return 0;
+    case WM_PREWARM:  // right after startup: pay the one-time costs now, not on the first PrtSc
+        capture_prewarm();
+        ui_prewarm();
+        overlay_prewarm();
+        SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);  // startup pages aren't needed while idle
+        return 0;
     case WM_TRAY:
         if (LOWORD(lp) == WM_LBUTTONUP) overlay_open();
         else if (LOWORD(lp) == WM_RBUTTONUP || LOWORD(lp) == WM_CONTEXTMENU) tray_menu(h);
@@ -144,7 +151,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         return 1;
     }
     tray(NIM_ADD, firstRun ? L"Press Print Screen to capture. Right-click this icon to exit." : nullptr);
-    SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);  // startup pages aren't needed while idle
+    PostMessageW(g_msg, WM_PREWARM, 0, 0);
 
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
