@@ -27,12 +27,18 @@ static HDC g_orig;
 static HBITMAP g_origBmp;
 static HGDIOBJ g_origOld;
 
-// Highlighter masks (1bpp, full screen, made on the first highlighter stroke): [0] = scratch for the newest
-// segment, [1] = pixels this stroke already blended, so overlapping segments don't darken twice.
-static HDC g_mask[2];
-static HBITMAP g_maskBmp[2];
-static HGDIOBJ g_maskOld[2];
-static BYTE* g_maskBits[2];
+// Highlighter (both made on the first highlighter stroke):
+// g_base = the image WITHOUT highlights (pen strokes go into it too). A highlighted pixel is always
+// mark(base, color), so highlights never stack: overlaps look like one highlight, the later color wins.
+// g_mask = 1bpp scratch: GDI draws the newest highlighter segment's shape into it.
+static HDC g_base;
+static HBITMAP g_baseBmp;
+static HGDIOBJ g_baseOld, g_baseOldPen;
+static BYTE* g_baseBits;
+static HDC g_mask;
+static HBITMAP g_maskBmp;
+static HGDIOBJ g_maskOld;
+static BYTE* g_maskBits;
 static int g_maskStride;
 
 // Recompute the dimmed copy for r: each byte * 135/256 (~47% black overlay). Simple loop, auto-vectorized.
@@ -47,59 +53,71 @@ static void dim_rect(RECT r) {
     }
 }
 
-// ---------- pen: GDI lines straight into the image ----------
+// ---------- pen: GDI lines straight into the image (and into the highlight-free base, if any) ----------
 // Live drawing and undo/redo replay share these, so a redone stroke is pixel-identical.
+static void pen_line(int x, int y) {
+    LineTo(g_cap, x, y);
+    if (g_base) LineTo(g_base, x, y);
+}
 static void pen_begin(const Stroke& s) {
-    g_pen = CreatePen(PS_SOLID, s.width, s.color);
+    g_pen = CreatePen(PS_SOLID, s.width, s.color);  // a pen may be selected into several DCs at once
     g_oldPen = SelectObject(g_cap, g_pen);
     MoveToEx(g_cap, s.pts[0].x, s.pts[0].y, nullptr);
-    LineTo(g_cap, s.pts[0].x + 1, s.pts[0].y);  // a click leaves a dot
+    if (g_base) {
+        g_baseOldPen = SelectObject(g_base, g_pen);
+        MoveToEx(g_base, s.pts[0].x, s.pts[0].y, nullptr);
+    }
+    pen_line(s.pts[0].x + 1, s.pts[0].y);  // a click leaves a dot
 }
 static void pen_end() {
     SelectObject(g_cap, g_oldPen);
+    if (g_base) SelectObject(g_base, g_baseOldPen);
     DeleteObject(g_pen);
     g_pen = nullptr;
 }
 
-// ---------- highlighter: draw the shape into a 1bpp mask, then blend each newly covered pixel once ----------
-static void masks_create() {
-    struct { BITMAPINFOHEADER h; RGBQUAD pal[2]; } bi{};
-    bi.h = {sizeof(BITMAPINFOHEADER), g_w, -g_h, 1, 1, BI_RGB};
-    bi.pal[1] = {255, 255, 255, 0};
+// ---------- highlighter: GDI draws the shape into a 1bpp mask; covered pixels become mark(base) ----------
+static void hl_create() {
+    BITMAPINFO bi{};
+    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), g_w, -g_h, 1, 32, BI_RGB};
+    g_baseBmp = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, (void**)&g_baseBits, nullptr, 0);
+    g_base = CreateCompatibleDC(nullptr);
+    g_baseOld = SelectObject(g_base, g_baseBmp);
+    BitBlt(g_base, 0, 0, g_w, g_h, g_cap, 0, 0, SRCCOPY);  // no highlights exist yet: base = current image
+    struct { BITMAPINFOHEADER h; RGBQUAD pal[2]; } mi{};
+    mi.h = {sizeof(BITMAPINFOHEADER), g_w, -g_h, 1, 1, BI_RGB};
+    mi.pal[1] = {255, 255, 255, 0};
     g_maskStride = ((g_w + 31) / 32) * 4;
-    for (int k = 0; k < 2; k++) {  // DIB sections start zeroed = empty mask
-        g_maskBmp[k] = CreateDIBSection(nullptr, (BITMAPINFO*)&bi, DIB_RGB_COLORS, (void**)&g_maskBits[k], nullptr, 0);
-        g_mask[k] = CreateCompatibleDC(nullptr);
-        g_maskOld[k] = SelectObject(g_mask[k], g_maskBmp[k]);
-    }
+    g_maskBmp = CreateDIBSection(nullptr, (BITMAPINFO*)&mi, DIB_RGB_COLORS, (void**)&g_maskBits, nullptr, 0);  // zeroed = empty
+    g_mask = CreateCompatibleDC(nullptr);
+    g_maskOld = SelectObject(g_mask, g_maskBmp);
 }
-static void mask_line(const Stroke& s, size_t from, size_t to) {  // segments from..to into mask 0 (from==to: dot)
+static void mask_line(const Stroke& s, size_t from, size_t to) {  // segments from..to into the mask (from==to: dot)
     HPEN pen = CreatePen(PS_SOLID, s.width, RGB(255, 255, 255));
-    HGDIOBJ o = SelectObject(g_mask[0], pen);
-    MoveToEx(g_mask[0], s.pts[from].x, s.pts[from].y, nullptr);
-    if (from == to) LineTo(g_mask[0], s.pts[from].x + 1, s.pts[from].y);
-    for (size_t i = from + 1; i <= to; i++) LineTo(g_mask[0], s.pts[i].x, s.pts[i].y);
-    SelectObject(g_mask[0], o);
+    HGDIOBJ o = SelectObject(g_mask, pen);
+    MoveToEx(g_mask, s.pts[from].x, s.pts[from].y, nullptr);
+    if (from == to) LineTo(g_mask, s.pts[from].x + 1, s.pts[from].y);
+    for (size_t i = from + 1; i <= to; i++) LineTo(g_mask, s.pts[i].x, s.pts[i].y);
+    SelectObject(g_mask, o);
     DeleteObject(pen);
 }
-static void mask_apply(const Stroke& s, RECT r) {  // blend pixels in mask 0 not yet in mask 1; clear mask 0
+static void mask_apply(const Stroke& s, RECT r) {  // masked pixels in r := mark(base, color); then clear the mask
     GdiFlush();  // GDI drawing must land in memory before we touch bits directly
     r.left = max(0L, r.left), r.top = max(0L, r.top), r.right = min((LONG)g_w, r.right), r.bottom = min((LONG)g_h, r.bottom);
     for (int y = r.top; y < r.bottom; y++) {
-        BYTE *m = g_maskBits[0] + (size_t)y * g_maskStride, *cov = g_maskBits[1] + (size_t)y * g_maskStride;
-        BYTE* px = g_capBits + (size_t)y * g_w * 4;
+        const BYTE* m = g_maskBits + (size_t)y * g_maskStride;
+        const DWORD* base = (const DWORD*)(g_baseBits + (size_t)y * g_w * 4);
+        DWORD* px = (DWORD*)(g_capBits + (size_t)y * g_w * 4);
         for (int x = r.left; x < r.right; x++) {
-            BYTE bit = (BYTE)(0x80 >> (x & 7));
-            if (!(m[x >> 3] & bit) || (cov[x >> 3] & bit)) continue;
-            cov[x >> 3] |= bit;
-            mark_pixel(px + x * 4, s.color);
+            if (!(m[x >> 3] & (0x80 >> (x & 7)))) continue;
+            px[x] = base[x];  // from the highlight-free image: idempotent, so nothing ever stacks
+            mark_pixel((BYTE*)&px[x], s.color);
         }
     }
-    PatBlt(g_mask[0], r.left, r.top, r.right - r.left, r.bottom - r.top, BLACKNESS);
+    PatBlt(g_mask, r.left, r.top, r.right - r.left, r.bottom - r.top, BLACKNESS);
 }
 static void hl_begin(const Stroke& s) {
-    if (!g_mask[0]) masks_create();
-    PatBlt(g_mask[1], 0, 0, g_w, g_h, BLACKNESS);  // new stroke: nothing covered yet
+    if (!g_base) hl_create();
     mask_line(s, 0, 0);
     mask_apply(s, seg_box(s.pts[0], s.pts[0], s.width));
 }
@@ -123,7 +141,7 @@ static void draw_stroke(const Stroke& s) {  // replay a finished stroke (undo/re
         return;
     }
     pen_begin(s);
-    for (size_t i = 1; i < s.pts.size(); i++) LineTo(g_cap, s.pts[i].x, s.pts[i].y);
+    for (size_t i = 1; i < s.pts.size(); i++) pen_line(s.pts[i].x, s.pts[i].y);
     pen_end();
 }
 
@@ -159,12 +177,14 @@ void canvas_close() {
         DeleteDC(g_orig);
         g_orig = nullptr;
     }
-    for (int k = 0; k < 2; k++) {
-        if (!g_mask[k]) continue;
-        SelectObject(g_mask[k], g_maskOld[k]);
-        DeleteObject(g_maskBmp[k]);
-        DeleteDC(g_mask[k]);
-        g_mask[k] = nullptr;
+    if (g_base) {
+        SelectObject(g_base, g_baseOld);
+        DeleteObject(g_baseBmp);
+        DeleteDC(g_base);
+        SelectObject(g_mask, g_maskOld);
+        DeleteObject(g_maskBmp);
+        DeleteDC(g_mask);
+        g_base = nullptr, g_baseBits = nullptr, g_mask = nullptr, g_maskBits = nullptr;
     }
     std::vector<Stroke>().swap(g_strokes);  // actually release the memory, not just clear
     g_done = 0;
@@ -194,7 +214,7 @@ RECT canvas_stroke_begin(COLORREF color, int blend, int width, POINT p) {
 RECT canvas_stroke_add(POINT p) {
     Stroke& s = g_strokes.back();
     s.pts.push_back(p);
-    if (g_pen) LineTo(g_cap, p.x, p.y);
+    if (g_pen) pen_line(p.x, p.y);
     else hl_add_last(s);
     RECT r = seg_box(g_last, p, s.width);
     g_last = p;
@@ -213,6 +233,7 @@ bool canvas_undo() {
     if (!g_done || !g_orig) return false;
     g_done--;
     BitBlt(g_cap, 0, 0, g_w, g_h, g_orig, 0, 0, SRCCOPY);
+    if (g_base) BitBlt(g_base, 0, 0, g_w, g_h, g_orig, 0, 0, SRCCOPY);  // replay rebuilds both
     for (size_t i = 0; i < g_done; i++) draw_stroke(g_strokes[i]);
     if (g_dimBits) dim_rect({0, 0, g_w, g_h});
     return true;

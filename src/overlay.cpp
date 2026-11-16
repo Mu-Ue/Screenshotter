@@ -18,7 +18,7 @@ static bool g_open;
 static HDC g_back;    // off-screen back buffer for flicker-free painting (overlay lifetime only)
 static HBITMAP g_backBmp;
 static HGDIOBJ g_backOld;
-static int g_w, g_h, g_tool, g_color, g_hover = -1, g_mode;  // g_color is kept between captures
+static int g_w, g_h, g_tool, g_color, g_hover = -1, g_mode;  // g_color: index into kPen/kHl
 static bool g_hasSel, g_hadSel, g_moveX, g_moveY;
 static POINT g_a, g_b, g_off;  // selection = norm_rect(g_a anchor, g_b moving point)
 static RECT g_prevSel;
@@ -243,6 +243,7 @@ void overlay_open() {
     g_hasSel = false;
     g_mode = M_NONE;
     g_tool = T_SELECT;
+    g_color = 0;  // every capture starts with red
     g_hover = -1;
 
     overlay_prewarm();  // normally done at startup; here only if that failed
