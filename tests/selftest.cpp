@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "geometry.h"
+#include "palette.h"
 #include "toolbar.h"
 
 int main() {
@@ -33,6 +34,18 @@ int main() {
     assert(r.left == 100 && r.right == 500 && r.top == 100 && r.bottom == 200);
 
     assert(seg_box({10, 10}, {20, 30}, 4).left == 6);
+
+    // Highlighter: visible on white AND on black, dark text under it stays dark (readable).
+    BYTE white[4] = {255, 255, 255, 255}, black[4] = {0, 0, 0, 255}, text[4] = {20, 20, 20, 255};
+    mark_pixel(white, kHl[1]);  // yellow on white: real marker yellow
+    assert(white[2] == 255 && white[1] == 225 && white[0] == 0);
+    mark_pixel(black, kHl[1]);  // yellow on black: clearly visible wash, not still black
+    assert(black[2] >= 120 && black[1] >= 100 && black[0] < 10);
+    mark_pixel(text, kHl[3]);  // blue over dark text: still dark enough to read on the light marker
+    assert((text[2] * 77 + text[1] * 150 + text[0] * 29) >> 8 < 110);
+    BYTE red[4] = {0, 0, 0, 255};
+    mark_pixel(red, kHl[0]);  // red on black: reads as red
+    assert(red[2] > 120 && red[1] < 40);
 
     Toolbar tb;
     const double scales[] = {1.0, 1.5, 2.0};

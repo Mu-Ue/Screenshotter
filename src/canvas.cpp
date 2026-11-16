@@ -85,7 +85,6 @@ static void mask_line(const Stroke& s, size_t from, size_t to) {  // segments fr
 static void mask_apply(const Stroke& s, RECT r) {  // blend pixels in mask 0 not yet in mask 1; clear mask 0
     GdiFlush();  // GDI drawing must land in memory before we touch bits directly
     r.left = max(0L, r.left), r.top = max(0L, r.top), r.right = min((LONG)g_w, r.right), r.bottom = min((LONG)g_h, r.bottom);
-    int tb = GetBValue(s.color), tg = GetGValue(s.color), tr = GetRValue(s.color);
     for (int y = r.top; y < r.bottom; y++) {
         BYTE *m = g_maskBits[0] + (size_t)y * g_maskStride, *cov = g_maskBits[1] + (size_t)y * g_maskStride;
         BYTE* px = g_capBits + (size_t)y * g_w * 4;
@@ -93,14 +92,7 @@ static void mask_apply(const Stroke& s, RECT r) {  // blend pixels in mask 0 not
             BYTE bit = (BYTE)(0x80 >> (x & 7));
             if (!(m[x >> 3] & bit) || (cov[x >> 3] & bit)) continue;
             cov[x >> 3] |= bit;
-            BYTE* p = px + x * 4;  // BGRA
-            if (s.blend == B_MUL) {
-                p[0] = (BYTE)((p[0] * tb + 127) / 255), p[1] = (BYTE)((p[1] * tg + 127) / 255), p[2] = (BYTE)((p[2] * tr + 127) / 255);
-            } else {
-                p[0] = (BYTE)(255 - ((255 - p[0]) * (255 - tb) + 127) / 255);
-                p[1] = (BYTE)(255 - ((255 - p[1]) * (255 - tg) + 127) / 255);
-                p[2] = (BYTE)(255 - ((255 - p[2]) * (255 - tr) + 127) / 255);
-            }
+            mark_pixel(px + x * 4, s.color);
         }
     }
     PatBlt(g_mask[0], r.left, r.top, r.right - r.left, r.bottom - r.top, BLACKNESS);

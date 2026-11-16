@@ -23,7 +23,7 @@ A tiny Print Screen replacement for Windows (C++, plain Win32). Idle RAM is abou
 1. Press **PrtSc**. The monitor under the mouse freezes and dims.
 2. **Drag** to select an area. A toolbar appears next to the selection.
 3. Adjust: drag the **corners or sides** to resize, or drag **inside** to move (Select tool, `S`). Dragging outside starts a new selection.
-4. Draw inside the selection with the **Pen** (`P`) or the **Highlighter** (`H`). The 6 colors (`1`–`6`: red, yellow, green, blue, white, black) work for both. The highlighter tints like a real marker, so text stays readable. White lightens and black darkens, which you can use to black out details.
+4. Draw inside the selection with the **Pen** (`P`) or the **Highlighter** (`H`). The 6 colors (`1`–`6`: red, yellow, green, blue, white, black) work for both. On light content the highlighter works like a real marker: saturated color with crisp, readable text. On dark content it lays down a clearly visible color wash. White lightens; black darkens strongly, which you can use to black out details.
 5. **Ctrl+Z / Ctrl+Y** undo and redo strokes.
 6. **Ctrl+C** or **Enter** copies the selection and closes. **Esc** closes. **Right-click** clears the selection; a second right-click closes.
 

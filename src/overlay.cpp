@@ -313,7 +313,7 @@ static void on_lbutton_down(POINT p) {
         hide_bar();
     } else if (g_hasSel && PtInRect(&s, p)) {  // draw
         bool hl = g_tool == T_HIGHLIGHT;
-        inval(canvas_stroke_begin(hl ? kHl[g_color] : kPen[g_color], hl ? kHlBlend[g_color] : B_COPY, hl ? S(22) : S(4), p));
+        inval(canvas_stroke_begin(hl ? kHl[g_color] : kPen[g_color], hl ? B_MARK : B_COPY, hl ? S(24) : S(4), p));
         g_mode = M_PEN;
         inval(g_tb.bar);  // undo button becomes enabled
     } else {  // new selection (outside the current one, or none yet)
