@@ -212,6 +212,7 @@ static void free_overlay() {
 void overlay_close() {
     if (!g_open) return;
     end_drag();
+    ReleaseCapture();  // closed mid-drag (global Esc): the hidden window must not keep the mouse
     ShowWindow(g_ov, SW_HIDE);  // the window is reused, not destroyed: no creation cost on the next PrtSc
     g_open = false;
     UnregisterHotKey(g_ov, ESC_HOTKEY);  // Esc belongs to other apps again
@@ -276,15 +277,17 @@ void overlay_open() {
     PostMessageW(g_ov, WM_APP_SHOWN, 0, 0);
 }
 
+// end_drag first: a key pressed mid-drag must act on the final selection (a collapsed one reverts or clears).
 static void copy_and_close() {
+    end_drag();
     if (!g_hasSel) return;  // nothing selected yet: nothing to copy
     copy_to_clipboard();
     overlay_close();
 }
 
 static void save_and_close() {
-    if (!g_hasSel) return;
     end_drag();
+    if (!g_hasSel) return;
     HBITMAP b = sel_bitmap();
     if (!b) return;
     UnregisterHotKey(g_ov, ESC_HOTKEY);  // Esc in the dialog must cancel the dialog, not close the overlay

@@ -89,7 +89,7 @@ static HBITMAP capture_dxgi(HMONITOR mon, int w, int h) {
     // for a real one, but keep the copy we have: on a static screen (paused game) no new frame ever comes.
     D3D11_TEXTURE2D_DESC td{};
     D3D11_MAPPED_SUBRESOURCE m{};
-    bool mapped = false;
+    bool mapped = false, blankCopy = false;  // blankCopy: what's in g_staging is a known-blank frame
     for (int k = 0; k < 4; k++) {
         DXGI_OUTDUPL_FRAME_INFO fi;
         ComPtr<IDXGIResource> res;
@@ -112,15 +112,18 @@ static HBITMAP capture_dxgi(HMONITOR mon, int w, int h) {
         }
         g_ctx->CopyResource(g_staging.Get(), tex.Get());
         g_dup->ReleaseFrame();
+        blankCopy = false;
         if (fi.LastPresentTime.QuadPart) break;
         // A "cursor-only" first frame still holds the whole current desktop on almost all drivers: use it
         // instead of waiting up to a refresh for the next desktop update. Some drivers hand out a blank one.
         if (SUCCEEDED(g_ctx->Map(g_staging.Get(), 0, D3D11_MAP_READ, 0, &m))) {
             if (!blank(m, td)) { mapped = true; break; }
             g_ctx->Unmap(g_staging.Get(), 0);
+            blankCopy = true;
         }
     }
-    if (!g_staging) { capture_release(); return nullptr; }
+    // Only a blank frame (static screen, no real frame came): GDI gives a real image instead of black.
+    if (!g_staging || blankCopy) { capture_release(); return nullptr; }
 
     if (!mapped && FAILED(g_ctx->Map(g_staging.Get(), 0, D3D11_MAP_READ, 0, &m))) { capture_release(); return nullptr; }
     void* bits;

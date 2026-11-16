@@ -1,6 +1,6 @@
 # Screenshotter
 
-A tiny Print Screen replacement for Windows (C++, plain Win32). Idle RAM is about 1–2 MB, the exe is about 120 KB, and it has no dependencies.
+A tiny Print Screen replacement for Windows (C++, plain Win32). Idle RAM is about 1–2 MB, the exe is about 170 KB, and it has no dependencies.
 
 ## Build & run
 - `build.bat` builds `build\Screenshotter.exe` (needs MSVC Build Tools). `build.bat test` runs the self-test.

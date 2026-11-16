@@ -7,7 +7,8 @@
 bool save_dialog(HWND owner, HBITMAP bmp) {
     wchar_t path[MAX_PATH] = L"";
     PWSTR pics = nullptr;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Pictures, 0, nullptr, &pics))) {
+    // Length check: swprintf_s overflow would end the process; a too-deep Pictures path just isn't preselected.
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Pictures, 0, nullptr, &pics)) && wcslen(pics) < MAX_PATH - 64) {
         swprintf_s(path, L"%s\\Screenshotter", pics);
         CreateDirectoryW(path, nullptr);  // fine if it already exists
     }
