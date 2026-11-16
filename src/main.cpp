@@ -69,6 +69,9 @@ static HDC g_orig;
 static HBITMAP g_origBmp;
 static HGDIOBJ g_origOld;
 static BYTE* g_capBits;  // g_bmp's pixels (32bpp top-down DIB), for highlighter blending
+static HDC g_back;       // off-screen back buffer for flicker-free painting (overlay lifetime only)
+static HBITMAP g_backBmp;
+static HGDIOBJ g_backOld;
 
 // Highlighter masks (1bpp, full screen, made on the first highlighter stroke): [0] = scratch for the newest
 // segment, [1] = pixels this stroke already blended, so overlapping segments don't darken twice.
@@ -485,6 +488,12 @@ static void free_capture() {
         g_mask[k] = nullptr;
     }
     g_capBits = nullptr;
+    if (g_back) {
+        SelectObject(g_back, g_backOld);
+        DeleteObject(g_backBmp);
+        DeleteDC(g_back);
+        g_back = nullptr;
+    }
     std::vector<Stroke>().swap(g_strokes);  // actually release the memory, not just clear
     g_done = 0;
     if (g_iconFont) DeleteObject(g_iconFont);
@@ -683,10 +692,24 @@ static LRESULT CALLBACK OverlayProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT: {
+        // Compose the changed region off-screen, then present it in one blit: no half-drawn frame
+        // (image, then dim, then badge) is ever visible, which is what made the size badge flash.
+        HRGN rgn = CreateRectRgn(0, 0, 0, 0);
+        GetUpdateRgn(h, rgn, FALSE);
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(h, &ps);
-        paint(dc);
+        if (!g_back) {
+            g_back = CreateCompatibleDC(dc);
+            g_backBmp = CreateCompatibleBitmap(dc, g_w, g_h);
+            g_backOld = SelectObject(g_back, g_backBmp);
+        }
+        SelectClipRgn(g_back, rgn);  // only redraw what changed
+        paint(g_back);
+        SelectClipRgn(g_back, nullptr);
+        RECT r = ps.rcPaint;
+        BitBlt(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, g_back, r.left, r.top, SRCCOPY);
         EndPaint(h, &ps);
+        DeleteObject(rgn);
         return 0;
     }
     case WM_SETCURSOR:
