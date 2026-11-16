@@ -13,6 +13,7 @@ A tiny Print Screen replacement for Windows (C++, plain Win32). Idle RAM is abou
 | `src/overlay.*` | Fullscreen overlay window: selection, resize/move, input, painting, clipboard |
 | `src/toolbar.*` | Toolbar items, layout next to the selection, hit-testing, drawing |
 | `src/canvas.*` | Captured image, pen and highlighter strokes, undo/redo |
+| `src/save.*` | Ctrl+S: Save As dialog and PNG encoding |
 | `src/capture.*` | Monitor capture (DXGI Desktop Duplication, GDI fallback) |
 | `src/ui.*` | DPI scaling, fonts, GDI+ lifetime, drawing primitives |
 | `src/geometry.h` | Pure rect math (selection, edge grabbing, resizing) |
@@ -25,7 +26,7 @@ A tiny Print Screen replacement for Windows (C++, plain Win32). Idle RAM is abou
 3. Adjust: drag the **corners or sides** to resize, or drag **inside** to move (Select tool, `S`). Dragging outside starts a new selection.
 4. Draw inside the selection with the **Pen** (`P`) or the **Highlighter** (`H`). The 6 colors (`1`–`6`: red, yellow, green, blue, white, black) work for both. On light content the highlighter works like a real marker: saturated color with crisp, readable text. On dark content it lays down a clearly visible color wash. White lightens; black darkens strongly, which you can use to black out details.
 5. **Ctrl+Z / Ctrl+Y** undo and redo strokes.
-6. **Ctrl+C** or **Enter** copies the selection and closes. **Esc** closes, even if you've clicked into another monitor or app in the meantime. **Right-click** clears the selection; a second right-click closes.
+6. **Ctrl+C** or **Enter** copies the selection and closes. **Ctrl+S** saves it as PNG: the Save As dialog opens in `Pictures\Screenshotter` (created if missing) with a timestamped name. Cancel to keep editing. **Esc** closes, even if you've clicked into another monitor or app in the meantime. **Right-click** clears the selection; a second right-click closes.
 
 ## Fullscreen games
 Capture uses DXGI Desktop Duplication, so borderless and "fullscreen-optimized" DX/Vulkan/OpenGL games are captured as you see them. Old DX9-era games in true exclusive fullscreen will minimize while the overlay is open; the image is still correct. Focus goes back to the game when the overlay closes.
@@ -46,5 +47,5 @@ PrtSc to a fully painted overlay takes about 17–28 ms. Most of that is waiting
 - Input whitelist: the overlay reacts only to the shortcuts listed above, with exactly those modifiers. Alt combos (including Alt+F4), F10, the Alt+Space system menu, character and IME input, and system commands are ignored. Mouse, touch and pen work normally.
 - DLLs load only from System32 (`SetDefaultDllDirectories`, `/DEPENDENTLOADFLAG:0x800`).
 - Built with Control Flow Guard and CET shadow-stack compatibility.
-- Runs without admin rights, opens no network connections and writes no files.
-- Screenshots exist only in memory and on the clipboard.
+- Runs without admin rights and opens no network connections.
+- Screenshots exist only in memory and on the clipboard, unless you save one with Ctrl+S.

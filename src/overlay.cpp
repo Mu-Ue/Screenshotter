@@ -7,6 +7,7 @@
 #include "capture.h"
 #include "geometry.h"
 #include "palette.h"
+#include "save.h"
 #include "toolbar.h"
 
 enum { M_NONE, M_SIZE, M_MOVE, M_PEN };  // drag modes; M_SIZE = new selection or resizing an edge/corner
@@ -169,7 +170,7 @@ static void redo() {
     if (canvas_redo()) inval_all();
 }
 
-static void copy_to_clipboard() {
+static HBITMAP sel_bitmap() {  // the selection (with strokes) as its own bitmap; caller owns it
     RECT r = sel_rect();
     int w = r.right - r.left, h = r.bottom - r.top;
     HDC sdc = GetDC(nullptr);
@@ -180,15 +181,21 @@ static void copy_to_clipboard() {
         BitBlt(m, 0, 0, w, h, canvas_dc(), r.left, r.top, SRCCOPY);
         SelectObject(m, o);
         DeleteDC(m);
-        // CF_BITMAP: Windows synthesizes CF_DIB for apps that want it. Clipboard owns b on success.
-        if (OpenClipboard(g_ov)) {
-            EmptyClipboard();
-            if (SetClipboardData(CF_BITMAP, b)) b = nullptr;
-            CloseClipboard();
-        }
-        if (b) DeleteObject(b);
     }
     ReleaseDC(nullptr, sdc);
+    return b;
+}
+
+static void copy_to_clipboard() {
+    HBITMAP b = sel_bitmap();
+    if (!b) return;
+    // CF_BITMAP: Windows synthesizes CF_DIB for apps that want it. Clipboard owns b on success.
+    if (OpenClipboard(g_ov)) {
+        EmptyClipboard();
+        if (SetClipboardData(CF_BITMAP, b)) b = nullptr;
+        CloseClipboard();
+    }
+    if (b) DeleteObject(b);
 }
 
 static void free_overlay() {
@@ -273,6 +280,18 @@ static void copy_and_close() {
     if (!g_hasSel) return;  // nothing selected yet: nothing to copy
     copy_to_clipboard();
     overlay_close();
+}
+
+static void save_and_close() {
+    if (!g_hasSel) return;
+    end_drag();
+    HBITMAP b = sel_bitmap();
+    if (!b) return;
+    UnregisterHotKey(g_ov, ESC_HOTKEY);  // Esc in the dialog must cancel the dialog, not close the overlay
+    bool saved = save_dialog(g_ov, b);
+    DeleteObject(b);
+    if (saved) overlay_close();
+    else if (g_open) RegisterHotKey(g_ov, ESC_HOTKEY, MOD_NOREPEAT, VK_ESCAPE);  // cancelled: keep editing
 }
 
 static void set_tool(int t) {
@@ -385,6 +404,7 @@ static void on_key(WPARAM vk) {
     if (shift || win) return;
     if (ctrl) {
         if (vk == 'C') copy_and_close();
+        else if (vk == 'S') save_and_close();
         else if (vk == 'Z') undo();
         else if (vk == 'Y') redo();
     } else if (vk == VK_ESCAPE) overlay_close();
