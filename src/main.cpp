@@ -2,6 +2,7 @@
 #include <windowsx.h>
 #include <shellapi.h>
 #include <gdiplus.h>
+#include <imm.h>
 #include <assert.h>
 #include <stdio.h>
 #include <vector>
@@ -542,6 +543,7 @@ static void open_overlay() {
                            m.left, m.top, g_w, g_h, nullptr, nullptr, g_inst, nullptr);
     if (!g_ov) { free_capture(); return; }
     g_scale = GetDpiForWindow(g_ov) / 96.0;
+    ImmAssociateContextEx(g_ov, nullptr, 0);  // no IME composition window on the overlay
     {
         // GDI silently substitutes missing fonts, so ask GDI+ whether the Windows 11 icon font exists.
         gp::FontFamily icons(L"Segoe Fluent Icons");  // same code points as Segoe MDL2 Assets (Windows 10)
@@ -725,19 +727,30 @@ static LRESULT CALLBACK OverlayProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             close_overlay();
         }
         return 0;
-    case WM_KEYDOWN: {
-        bool ctrl = GetKeyState(VK_CONTROL) < 0;
-        if (wp == VK_ESCAPE) close_overlay();
-        else if (wp == VK_RETURN || (ctrl && wp == 'C')) copy_and_close();
-        else if (ctrl && wp == 'Z') undo();
-        else if (ctrl && wp == 'Y') redo();
-        else if (ctrl) {}
+    case WM_KEYDOWN: {  // only the documented shortcuts, with exactly the documented modifiers
+        bool ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0;
+        bool win = GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0;  // Alt arrives as WM_SYSKEYDOWN
+        if (shift || win) return 0;
+        if (ctrl) {
+            if (wp == 'C') copy_and_close();
+            else if (wp == 'Z') undo();
+            else if (wp == 'Y') redo();
+        } else if (wp == VK_ESCAPE) close_overlay();
+        else if (wp == VK_RETURN) copy_and_close();
         else if (wp == 'S') set_tool(T_SELECT);
         else if (wp == 'P') set_tool(T_PEN);
         else if (wp == 'H') set_tool(T_HIGHLIGHT);
         else if (wp >= '1' && wp <= '6') set_color((int)(wp - '1'));
         return 0;
     }
+    // Hardening: no Alt combos, F10/Alt+Space system menu, character input or system commands.
+    // Without this, Alt+F4 destroyed the overlay behind our back and PrtSc stopped working.
+    case WM_SYSKEYDOWN: case WM_SYSKEYUP: case WM_SYSCHAR: case WM_SYSDEADCHAR:
+    case WM_CHAR: case WM_DEADCHAR: case WM_SYSCOMMAND:
+        return 0;
+    case WM_CLOSE:  // any close request goes through our cleanup
+        close_overlay();
+        return 0;
     }
     return DefWindowProcW(h, msg, wp, lp);
 }
@@ -796,7 +809,7 @@ static LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     }
     switch (msg) {
     case WM_HOTKEY:
-        open_overlay();
+        if (wp == HOTKEY_ID) open_overlay();  // only our own PrtSc registration
         return 0;
     case WM_TRAY:
         if (LOWORD(lp) == WM_LBUTTONUP) {

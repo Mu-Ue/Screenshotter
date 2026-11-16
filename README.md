@@ -22,6 +22,7 @@ Capture uses DXGI Desktop Duplication, so borderless and "fullscreen-optimized" 
 - Autostart: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Screenshotter`. Remove with `reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Screenshotter /f`
 
 ## Security
+- Input whitelist: the overlay reacts only to the shortcuts listed above, with exactly those modifiers. Alt combos (including Alt+F4), F10, the Alt+Space system menu, character and IME input, and system commands are ignored. Mouse, touch and pen work normally.
 - DLLs load only from System32 (`SetDefaultDllDirectories`, `/DEPENDENTLOADFLAG:0x800`).
 - Built with Control Flow Guard and CET shadow-stack compatibility.
 - Runs without admin rights, opens no network connections and writes no files.
