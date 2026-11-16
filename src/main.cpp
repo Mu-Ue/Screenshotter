@@ -270,11 +270,7 @@ static void draw_toolbar(gp::Graphics& g, HDC dc) {
     for (int i = 0; i < N_ITEMS; i++) {  // icon glyphs on top, with GDI ClearType
         const Item& it = kItems[i];
         if (!it.glyph) continue;
-        // Inactive pen/highlighter icons preview the current color (black would vanish on the bar: gray).
-        bool colored = (it.tool == T_PEN || it.tool == T_HIGHLIGHT) && it.tool != g_tool;
-        COLORREF fg = item_disabled(i) ? RGB(90, 90, 96)
-                    : colored ? (g_color == 5 ? RGB(150, 150, 150) : kPen[g_color])
-                    : RGB(240, 240, 245);
+        COLORREF fg = item_disabled(i) ? RGB(90, 90, 96) : RGB(240, 240, 245);  // UI icons stay neutral
         draw_text(dc, &it.glyph, 1, g_iconFont, g_items[i], fg);
     }
 }
