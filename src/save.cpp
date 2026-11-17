@@ -16,8 +16,13 @@ bool save_dialog(HWND owner, HBITMAP bmp) {
     SYSTEMTIME t;
     GetLocalTime(&t);
     size_t n = wcslen(path);  // a full path in lpstrFile makes the dialog open in that folder
-    swprintf_s(path + n, MAX_PATH - n, L"%sScreenshot %04d-%02d-%02d %02d%02d%02d.png", n ? L"\\" : L"", t.wYear,
+    swprintf_s(path + n, MAX_PATH - n, L"%sScreenshot %04d-%02d-%02d %02d-%02d-%02d", n ? L"\\" : L"", t.wYear,
                t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    size_t base = wcslen(path);
+    wcscat_s(path, L".png");
+    // Two saves in the same second: suggest "... (2).png" like Explorer; the overwrite prompt stays as backstop.
+    for (int i = 2; i < 100 && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES; i++)
+        swprintf_s(path + base, MAX_PATH - base, L" (%d).png", i);
 
     OPENFILENAMEW o{sizeof(o)};
     o.hwndOwner = owner;
