@@ -8,7 +8,7 @@ bool save_dialog(HWND owner, HBITMAP bmp) {
     wchar_t path[MAX_PATH] = L"";
     PWSTR pics = nullptr;
     // Length check: swprintf_s overflow would end the process; a too-deep Pictures path just isn't preselected.
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Pictures, 0, nullptr, &pics)) && wcslen(pics) < MAX_PATH - 64) {
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Pictures, 0, nullptr, &pics)) && wcslen(pics) < MAX_PATH - 80) {
         swprintf_s(path, L"%s\\Screenshotter", pics);
         CreateDirectoryW(path, nullptr);  // fine if it already exists
     }
@@ -20,9 +20,12 @@ bool save_dialog(HWND owner, HBITMAP bmp) {
                t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     size_t base = wcslen(path);
     wcscat_s(path, L".png");
-    // Two saves in the same second: suggest "... (2).png" like Explorer; the overwrite prompt stays as backstop.
-    for (int i = 2; i < 100 && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES; i++)
-        swprintf_s(path + base, MAX_PATH - base, L" (%d).png", i);
+    // Name taken (e.g. two saves in one second): suggest "... (n).png" like Explorer, no upper limit.
+    auto taken = [&](unsigned long long i) {
+        swprintf_s(path + base, MAX_PATH - base, L" (%llu).png", i);
+        return GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
+    };
+    if (GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) taken(free_suffix(taken));  // leaves that name in path
 
     OPENFILENAMEW o{sizeof(o)};
     o.hwndOwner = owner;

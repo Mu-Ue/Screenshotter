@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include "geometry.h"
 #include "palette.h"
+#include "save.h"
 #include "toolbar.h"
 
 int main() {
@@ -46,6 +47,15 @@ int main() {
     BYTE red[4] = {0, 0, 0, 255};
     mark_pixel(red, kHl[0]);  // red on black: reads as red
     assert(red[2] > 120 && red[1] < 40);
+
+    // Save name suffix: next after a contiguous run, no cap, few lookups.
+    int probes = 0;
+    assert(free_suffix([&](unsigned long long n) { return probes++, n <= 100000; }) == 100001 && probes < 40);
+    assert(free_suffix([](unsigned long long) { return false; }) == 2);
+    assert(free_suffix([](unsigned long long n) { return n <= 2; }) == 3);
+    unsigned long long g = free_suffix([](unsigned long long n) { return n <= 10 || (n >= 50 && n <= 60); });
+    assert(g == 11 || g == 61);  // with gaps: any free number
+    assert(free_suffix([](unsigned long long) { return true; }) == 1ull << 63);  // everything taken: terminates
 
     Toolbar tb;
     const double scales[] = {1.0, 1.5, 2.0};
