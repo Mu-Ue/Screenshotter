@@ -46,6 +46,7 @@ PrtSc to a fully painted overlay takes about 17–28 ms. Most of that is waiting
 ## Security
 - Input whitelist: the overlay reacts only to the shortcuts listed above, with exactly those modifiers. Alt combos (including Alt+F4), F10, the Alt+Space system menu, character and IME input, and system commands are ignored. Mouse, touch and pen work normally.
 - DLLs load only from System32 (`SetDefaultDllDirectories`, `/DEPENDENTLOADFLAG:0x800`).
+- No DLL injection through global window hooks, AppInit_DLLs or Winsock LSPs (extension-point mitigation policy), so overlays like RivaTuner's don't load into Screenshotter. Injection by a program that writes into the process directly (same user) can't be blocked.
 - Built with Control Flow Guard and CET shadow-stack compatibility.
 - Runs without admin rights and opens no network connections.
 - Screenshots exist only in memory and on the clipboard, unless you save one with Ctrl+S.

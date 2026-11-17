@@ -117,6 +117,11 @@ static bool register_autostart() {
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     // Security: never load DLLs (incl. delay-loaded d3d11/dxgi/gdiplus) from the exe folder or CWD.
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+    // No hook-DLL / AppInit / LSP injection (e.g. RivaTuner's RTSSHooks64.dll on the first window: measured
+    // ~9 ms and ~54 MB private). Not MicrosoftSignedOnly: that hangs CreateWindowEx and can block the GPU driver.
+    PROCESS_MITIGATION_EXTENSION_POINT_DISABLE_POLICY ep{};
+    ep.DisableExtensionPoints = 1;
+    SetProcessMitigationPolicy(ProcessExtensionPointDisablePolicy, &ep, sizeof(ep));
     CreateMutexW(nullptr, FALSE, L"Local\\Screenshotter.SingleInstance");
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
     // No IME anywhere (the overlay takes no text). Before the first window: measured ~2 ms off its creation.
