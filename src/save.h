@@ -5,6 +5,9 @@
 // True when the file was written; false when cancelled or it failed (the user was told).
 bool save_dialog(HWND owner, HBITMAP bmp);
 
+// Writes a PNG to an absolute file path. replace requires an existing, confirmed target.
+bool save_png(HBITMAP bmp, const wchar_t* path, bool replace);
+
 // Smallest free " (n)" suffix after a run of taken ones (n >= 2), in ~2*log2(n) calls of taken(n).
 // Exact-name lookups are O(log n) in the NTFS index, so this never scans the folder. Gaps may yield a
 // lower free n; any free n is fine. Stops at 2^63 (more files than NTFS can hold; overwrite prompt follows).

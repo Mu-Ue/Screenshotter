@@ -2,7 +2,11 @@
 // Shared look: DPI scale, fonts, GDI+ lifetime and the drawing primitives the overlay uses.
 #include <windows.h>
 #include <gdiplus.h>
+#include <commctrl.h>
 namespace gp = Gdiplus;
+
+// A message (TaskDialog: silent, unlike MessageBox). Returns the pressed button (IDOK, IDYES...), 0 if not shown.
+int ui_dialog(HWND owner, const wchar_t* main, const wchar_t* content, TASKDIALOG_COMMON_BUTTON_FLAGS buttons, PCWSTR icon);
 
 int S(int v);                 // scale a 96-DPI pixel value to the overlay's DPI
 void ui_set_scale(double s);  // for tests; ui_open sets it from the window

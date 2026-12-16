@@ -46,15 +46,14 @@ void ui_prewarm() {  // GDI+ and fonts for the primary monitor's DPI, so the fir
     bi.bmiHeader = {sizeof(BITMAPINFOHEADER), 64, -32, 1, 32, BI_RGB};
     void* bits;
     HBITMAP b = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!b) return;
     HDC dc = CreateCompatibleDC(nullptr);
-    HGDIOBJ o = SelectObject(dc, b);
-    {
+    if (dc && SelectObject(dc, b)) {
         gp::Graphics g(dc);
         g.SetSmoothingMode(gp::SmoothingModeAntiAlias);
         draw_badge(g, dc, L"0", 0, 0, 30, false);
     }
-    SelectObject(dc, o);
-    DeleteDC(dc);
+    if (dc) DeleteDC(dc);
     DeleteObject(b);
 }
 
@@ -73,6 +72,25 @@ void ui_shutdown() {
     ui_close();
     if (g_gdipToken) gp::GdiplusShutdown(g_gdipToken);
     g_gdipToken = 0;
+}
+
+// TaskDialog needs Common Controls v6. Its manifest is resource 2, which the loader ignores, and is activated
+// only here: startup creates no activation context. Without it TaskDialog doesn't exist, so nothing is shown.
+int ui_dialog(HWND owner, const wchar_t* main, const wchar_t* content, TASKDIALOG_COMMON_BUTTON_FLAGS buttons, PCWSTR icon) {
+    ACTCTXW ac{sizeof(ac)};
+    ac.dwFlags = ACTCTX_FLAG_HMODULE_VALID | ACTCTX_FLAG_RESOURCE_NAME_VALID;
+    ac.hModule = GetModuleHandleW(nullptr);
+    ac.lpResourceName = MAKEINTRESOURCEW(2);
+    HANDLE ctx = CreateActCtxW(&ac);
+    if (ctx == INVALID_HANDLE_VALUE) return 0;
+    ULONG_PTR cookie;
+    int pressed = 0;
+    if (ActivateActCtx(ctx, &cookie)) {
+        TaskDialog(owner, nullptr, L"Screenshotter", main, content, buttons, icon, &pressed);
+        DeactivateActCtx(0, cookie);
+    }
+    ReleaseActCtx(ctx);
+    return pressed;
 }
 
 HFONT ui_icon_font() { return g_iconFont; }
@@ -108,8 +126,9 @@ void draw_text(HDC dc, const wchar_t* s, int len, HFONT f, RECT r, COLORREF c) {
 void draw_badge(gp::Graphics& g, HDC dc, const wchar_t* s, int x, int y, int h, bool centerX) {
     HGDIOBJ o = SelectObject(dc, g_textFont);
     SIZE z;
-    GetTextExtentPoint32W(dc, s, lstrlenW(s), &z);
+    BOOL measured = GetTextExtentPoint32W(dc, s, lstrlenW(s), &z);
     SelectObject(dc, o);
+    if (!measured) return;
     int w = z.cx + S(20);
     if (centerX) x -= w / 2;
     RECT r{x, y, x + w, y + h};

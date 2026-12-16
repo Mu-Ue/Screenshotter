@@ -1,0 +1,4 @@
+// Exe icon (Task Manager, Explorer, Windows Search, tray). Regenerate app.ico with tools\make_icon.ps1.
+1 ICON "app.ico"
+// RT_MANIFEST (24), id 2: for ui_dialog only. Id 1 would make the loader activate it at every start.
+2 24 "app.manifest"
